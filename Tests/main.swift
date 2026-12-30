@@ -36,5 +36,20 @@ check(Tracklist.estimateSpeed(bpm: 320) == 6.5, "double-time halved")
 check(Tracklist.estimateSpeed(bpm: 80) == 6.5, "half-time doubled")
 check(Tracklist.estimateSpeed(bpm: 200) <= 9.0, "estimate capped")
 
+
+// SpeedEngine: dynamic speed for any song
+check(SpeedEngine.cadence(fromBPM: 85) == 170, "85bpm double-time cadence")
+check(SpeedEngine.cadence(fromBPM: 170) == 170, "170 stays")
+check(SpeedEngine.cadence(fromBPM: 0) == 0, "0 bpm no cadence")
+check(SpeedEngine.speed(bpm: 170, energyDB: nil, genre: "Rock") == 7.0, "170bpm rock 7.0")
+check(SpeedEngine.speed(bpm: 85, energyDB: nil, genre: "Rock") == 7.0, "85bpm same as 170")
+check(SpeedEngine.speed(bpm: 140, energyDB: nil, genre: "") == 4.5, "140bpm 4.5")
+check(SpeedEngine.speed(bpm: 150, energyDB: -6, genre: "Punk") > SpeedEngine.speed(bpm: 150, energyDB: -20, genre: "Folk"), "energy+genre raise speed")
+check(SpeedEngine.speed(bpm: 0, energyDB: nil, genre: "Punk") == 6.0, "genre default punk")
+check(SpeedEngine.speed(bpm: 0, energyDB: nil, genre: "Classical") == 4.5, "genre default classical")
+check(SpeedEngine.phase(forSpeed: 3.5) == "Warmup", "phase warmup")
+check(SpeedEngine.phase(forSpeed: 8.0) == "Peak sprint", "phase sprint")
+check(SpeedEngine.speed(bpm: 195, energyDB: 0, genre: "Metal") <= 9.5, "speed capped")
+
 print("\(checks - failures)/\(checks) checks passed")
 if failures > 0 { exit(1) }
