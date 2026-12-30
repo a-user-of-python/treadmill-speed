@@ -69,13 +69,10 @@ struct ContentView: View {
                 .foregroundStyle(.yellow)
                 .minimumScaleFactor(0.5).lineLimit(1)
             Text("MPH").font(.title.bold()).foregroundStyle(.white)
-            if let m = monitor.matched {
-                Text(m.phase.uppercased())
-                    .font(.headline).foregroundStyle(.cyan)
-            } else if monitor.isEstimate {
-                Text(monitor.bpm > 0 ? "ESTIMATE FROM \(monitor.bpm) BPM" : "ESTIMATE — ADJUST WITH + / −")
-                    .font(.headline).foregroundStyle(.orange)
-            }
+            Text(monitor.phaseLabel.uppercased())
+                .font(.headline).foregroundStyle(.cyan)
+            Text(monitor.speedSource)
+                .font(.subheadline).foregroundStyle(.gray)
             if offset != 0 {
                 Text(String(format: "adjusted %+.1f from %.1f", offset, monitor.baseSpeed))
                     .font(.subheadline).foregroundStyle(.gray)
@@ -129,7 +126,7 @@ struct ContentView: View {
         VStack(spacing: 16) {
             Text("No song playing")
                 .font(.largeTitle.bold()).foregroundStyle(.white)
-            Text("Play your Treadmill Run playlist in the Music app, then come back here. The speed for each song shows automatically — no microphone, the app just reads what the Music app is playing.")
+            Text("Play any song in the Music app, then come back here. The app reads what is playing (no microphone), analyzes the song's tempo and energy on-device when the file is accessible, and shows the treadmill speed for it.")
                 .font(.body).foregroundStyle(.gray)
                 .multilineTextAlignment(.center)
             if monitor.authDenied {
@@ -173,7 +170,7 @@ struct ContentView: View {
             speed: speed,
             title: monitor.displayTitle,
             artist: monitor.displayArtist,
-            phase: monitor.matched?.phase ?? "Estimate",
+            phase: monitor.phaseLabel,
             nextTitle: nextTitle,
             nextSpeed: nextSpeed,
             isPlaying: monitor.isPlaying || monitor.demoIndex != nil)
