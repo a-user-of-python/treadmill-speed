@@ -24,6 +24,11 @@ final class NowPlayingMonitor: ObservableObject {
     @Published var authorized: Bool = false
     @Published var authDenied: Bool = false
     @Published var demoIndex: Int? = nil   // preview mode when nothing plays
+    @Published var genre: String = ""
+    @Published var analysis: AudioAnalysis? = nil  // analyzed-audio result
+    @Published var analyzing: Bool = false
+    private var analysisCache: [String: AudioAnalysis] = [:]
+    private var analysisKey: String = ""
 
     private let player = MPMusicPlayerController.systemMusicPlayer
     private var timer: Timer?
@@ -44,9 +49,34 @@ final class NowPlayingMonitor: ObservableObject {
         if let i = demoIndex { return Tracklist.tracks[i] }
         return Tracklist.match(title: title, artist: artist)
     }
+    /// Dynamic speed for any song. Priority: analyzed audio tempo+energy,
+    /// then BPM metadata + genre, then known playlist speed, then genre
+    /// default. The fixed list is only a fallback now.
     var baseSpeed: Double {
+        if demoIndex != nil, let m = matched { return m.speed }
+        if let a = analysis, a.bpm > 0, a.confidence >= 0.15 {
+            return SpeedEngine.speed(bpm: a.bpm, energyDB: a.energyDB, genre: genre)
+        }
+        if bpm > 0 {
+            return SpeedEngine.speed(bpm: Double(bpm), energyDB: analysis?.energyDB,
+                                     genre: genre)
+        }
         if let m = matched { return m.speed }
-        return Tracklist.estimateSpeed(bpm: bpm)
+        return SpeedEngine.genreDefault(genre)
+    }
+    var speedSource: String {
+        if demoIndex != nil { return "Playlist preview" }
+        if let a = analysis, a.bpm > 0, a.confidence >= 0.15 {
+            return String(format: "Analyzed audio \u{00B7} %.0f BPM", a.bpm)
+        }
+        if bpm > 0 { return "BPM tag \u{00B7} \(bpm) BPM" }
+        if matched != nil { return "Known playlist speed" }
+        if analyzing { return "Analyzing audio\u{2026}" }
+        return genre.isEmpty ? "Estimate" : "Estimate \u{00B7} \(genre)"
+    }
+    var phaseLabel: String {
+        if demoIndex != nil, let m = matched { return m.phase }
+        return SpeedEngine.phase(forSpeed: baseSpeed)
     }
     var isEstimate: Bool { matched == nil && hasSong }
 
@@ -91,9 +121,35 @@ final class NowPlayingMonitor: ObservableObject {
         title = item?.title ?? ""
         artist = item?.artist ?? ""
         bpm = item?.value(forProperty: MPMediaItemPropertyBeatsPerMinute) as? Int ?? 0
+        genre = item?.genre ?? ""
+        startAnalysisIfNeeded(item: item)
         duration = item?.playbackDuration ?? 0
         position = player.currentPlaybackTime
         isPlaying = player.playbackState == .playing
+    }
+
+    /// Kick off on-device tempo/energy analysis when the library file is
+    /// accessible (assetURL present and decodable). DRM catalog streams
+    /// have no usable assetURL and simply stay on metadata fallback.
+    private func startAnalysisIfNeeded(item: MPMediaItem?) {
+        let key = title + "|" + artist
+        guard !title.isEmpty, key != analysisKey else { return }
+        analysisKey = key
+        analysis = analysisCache[key]
+        guard analysis == nil, let url = item?.assetURL else {
+            analyzing = false
+            return
+        }
+        analyzing = true
+        Task { [weak self] in
+            let result = await AudioAnalyzer.analyze(url: url)
+            guard let self, self.analysisKey == key else { return }
+            self.analyzing = false
+            if let result {
+                self.analysis = result
+                self.analysisCache[key] = result
+            }
+        }
     }
 
     func cycleDemo() {
