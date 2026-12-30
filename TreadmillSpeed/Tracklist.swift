@@ -85,3 +85,58 @@ enum Tracklist {
         return min(9.0, max(3.0, rounded))
     }
 }
+
+
+/// Dynamic speed for ANY song, computed from tempo + energy.
+/// Priority in the app: analyzed audio > BPM metadata > known playlist
+/// speed > genre/default estimate. The fixed list is now only a fallback.
+enum SpeedEngine {
+    /// Fold a musical BPM into running-cadence range (steps/min):
+    /// a 85 BPM song is run at double-time 170, a 190 BPM song at 95->190.
+    static func cadence(fromBPM bpm: Double) -> Double {
+        guard bpm > 0 else { return 0 }
+        var c = bpm
+        while c < 130 { c *= 2 }
+        while c > 195 { c /= 2 }
+        return c
+    }
+
+    /// mph from cadence, nudged by loudness/energy (dBFS, roughly
+    /// -24 quiet .. -6 loud) and a small genre adjustment.
+    static func speed(bpm: Double, energyDB: Double?, genre: String) -> Double {
+        let c = cadence(fromBPM: bpm)
+        guard c > 0 else { return genreDefault(genre) }
+        var mph = (c - 95.0) / 10.5        // 140->4.3 155->5.7 170->7.1 185->8.6
+        if let db = energyDB {
+            // -20 dB -> -0.4, -13 -> 0, -6 -> +0.4 (clamped)
+            mph += min(0.5, max(-0.5, (db + 13.0) / 17.5))
+        }
+        mph += genreAdjustment(genre)
+        let rounded = (mph * 2).rounded() / 2
+        return min(9.5, max(3.0, rounded))
+    }
+
+    static func genreAdjustment(_ genre: String) -> Double {
+        let g = genre.lowercased()
+        if g.contains("punk") || g.contains("metal") || g.contains("hardcore") { return 0.5 }
+        if g.contains("dance") || g.contains("electronic") || g.contains("hip") { return 0.5 }
+        if g.contains("rock") || g.contains("alternative") { return 0.0 }
+        if g.contains("folk") || g.contains("country") || g.contains("acoustic") { return -0.5 }
+        if g.contains("classical") || g.contains("jazz") || g.contains("ambient") { return -1.0 }
+        return 0.0
+    }
+
+    static func genreDefault(_ genre: String) -> Double {
+        min(8.0, max(3.5, 5.5 + genreAdjustment(genre)))
+    }
+
+    /// Effort label shown in app + Live Activity, derived from speed.
+    static func phase(forSpeed mph: Double) -> String {
+        switch mph {
+        case ..<4.5: return "Warmup"
+        case ..<6.0: return "Build"
+        case ..<7.5: return "Peak"
+        default: return "Peak sprint"
+        }
+    }
+}
